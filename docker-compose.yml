@@ -1,0 +1,80 @@
+# Deux services séparés à intégrer à votre installation Docker/Traefik:
+#   - backend  : API FastAPI + base SQLite (volume dédié). N'est PAS exposé
+#                à l'extérieur ni à Traefik: uniquement joignable depuis le
+#                conteneur frontend, sur le réseau Docker interne `internal`.
+#   - frontend : nginx statique + reverse-proxy `/api/*` vers `backend`.
+#                C'est le seul service exposé à Traefik.
+#
+# Toute la configuration spécifique à votre installation (domaine, réseau
+# Traefik, entrypoint, resolver Let's Encrypt) se fait via le fichier `.env`
+# (copiez `.env.example` vers `.env` et adaptez-le - voir le README).
+#
+# ⚠️ Le réseau Docker EXTERNE Traefik peut porter le même nom (`frontend`)
+# que le SERVICE `frontend` (nginx) défini ci-dessous - à ne pas confondre.
+# Les deux coexistent sans problème, ce sont juste deux objets Docker
+# différents portant le même nom par défaut.
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: natation-backend:latest
+    container_name: natation-backend
+    restart: unless-stopped
+    environment:
+      - NATATION_DB_PATH=/data/natation.db
+      - LOG_LEVEL=INFO
+    volumes:
+      - natation_data:/data
+    networks:
+      - internal
+    # Pas de `networks: frontend` ici volontairement: le backend et sa base
+    # de données ne sont accessibles que depuis le conteneur frontend.
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: natation-frontend:latest
+    container_name: natation-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    networks:
+      - internal
+      - frontend
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-frontend}"
+
+      # --- Router HTTPS ---
+      - "traefik.http.routers.natation.rule=Host(`${NATATION_DOMAIN:-yourdomain.dns.com}`)"
+      - "traefik.http.routers.natation.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.natation.tls=true"
+      - "traefik.http.routers.natation.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+
+      # --- Service (port interne du conteneur nginx) ---
+      - "traefik.http.services.natation.loadbalancer.server.port=80"
+
+      # --- (Optionnel) redirection HTTP -> HTTPS, si vous n'avez pas déjà
+      # une règle globale équivalente dans votre configuration Traefik ---
+      # - "traefik.http.routers.natation-http.rule=Host(`${NATATION_DOMAIN}`)"
+      # - "traefik.http.routers.natation-http.entrypoints=web"
+      # - "traefik.http.routers.natation-http.middlewares=natation-redirect"
+      # - "traefik.http.middlewares.natation-redirect.redirectscheme.scheme=https"
+
+volumes:
+  natation_data:
+
+networks:
+  # Réseau interne privé, créé par ce compose, pour que frontend puisse
+  # atteindre backend. Non accessible depuis l'extérieur.
+  internal:
+
+  # Réseau externe de votre installation Traefik (déjà existant chez vous).
+  # Le nom réel du réseau Docker est piloté par TRAEFIK_NETWORK dans `.env`
+  # (par défaut: "frontend").
+  frontend:
+    external: true
+    name: ${TRAEFIK_NETWORK:-frontend}

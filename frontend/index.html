@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Natation — Suivi des performances du club</title>
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem("natation-theme");
+    var theme = saved || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme", theme);
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-title">
+    <span class="logo">🏊</span>
+    <div>
+      <h1 id="club-name-header">Natation</h1>
+      <p id="club-sub" class="muted">Aucun club configuré</p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="swimmers">Nageurs</button>
+      <button class="tab-btn" data-tab="compare">Comparer</button>
+      <button class="tab-btn" data-tab="settings">Réglages</button>
+    </nav>
+    <button id="btn-theme-toggle" class="theme-toggle" title="Changer de thème" aria-label="Changer de thème">🌙</button>
+  </div>
+</header>
+
+<main>
+  <!-- ===================== ONGLET NAGEURS ===================== -->
+  <section id="tab-swimmers" class="tab-panel active">
+
+    <div id="no-club-banner" class="banner banner-warning" hidden>
+      Aucun club n'est configuré. Rendez-vous dans l'onglet
+      <strong>Réglages</strong> pour choisir votre club.
+    </div>
+
+    <div class="layout">
+      <aside class="panel swimmer-list-panel">
+        <div class="panel-header">
+          <h2>Nageurs</h2>
+          <button id="btn-targeted-import" class="btn btn-small">Import ciblé…</button>
+        </div>
+
+        <div class="filters-row">
+          <input id="swimmer-search" type="search" placeholder="Rechercher un nageur…" />
+          <select id="swimmer-category-filter">
+            <option value="">Toutes catégories</option>
+          </select>
+        </div>
+
+        <div id="swimmer-list" class="swimmer-list"></div>
+      </aside>
+
+      <section class="panel swimmer-detail-panel">
+        <div id="detail-empty" class="empty-state">
+          <p>Sélectionnez un nageur dans la liste pour voir son historique.</p>
+        </div>
+
+        <div id="detail-content" hidden>
+          <div class="panel-header">
+            <h2 id="detail-swimmer-name">—</h2>
+            <span id="detail-swimmer-meta" class="muted"></span>
+          </div>
+
+          <div class="filters-row">
+            <select id="filter-discipline">
+              <option value="">Toutes disciplines</option>
+            </select>
+            <select id="filter-distance">
+              <option value="">Toutes distances</option>
+            </select>
+            <select id="filter-pool">
+              <option value="">Bassin: tous</option>
+              <option value="25">25 m</option>
+              <option value="50">50 m</option>
+            </select>
+            <label class="checkbox-label">
+              <input type="checkbox" id="filter-relays" checked />
+              Inclure les relais
+            </label>
+          </div>
+
+          <div class="chart-wrap">
+            <canvas id="performance-chart" height="90"></canvas>
+            <p id="chart-hint" class="muted small"></p>
+          </div>
+
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Compétition</th>
+                <th>Épreuve</th>
+                <th>Bassin</th>
+                <th>Temps</th>
+                <th>Classement</th>
+                <th>Points</th>
+                <th>Âge</th>
+                <th>Catégorie</th>
+              </tr>
+            </thead>
+            <tbody id="results-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ===================== ONGLET COMPARER ===================== -->
+  <section id="tab-compare" class="tab-panel">
+    <div class="layout">
+      <aside class="panel swimmer-list-panel">
+        <div class="panel-header">
+          <h2>Nageurs à comparer</h2>
+        </div>
+        <div class="filters-row">
+          <input id="compare-search" type="search" placeholder="Rechercher un nageur…" />
+        </div>
+        <div id="compare-swimmer-list" class="swimmer-list"></div>
+      </aside>
+
+      <section class="panel swimmer-detail-panel">
+        <div class="panel-header"><h2>Comparaison des performances</h2></div>
+
+        <div class="filters-row">
+          <select id="compare-filter-discipline">
+            <option value="">Choisir une discipline</option>
+          </select>
+          <select id="compare-filter-distance">
+            <option value="">Choisir une distance</option>
+          </select>
+          <select id="compare-filter-pool">
+            <option value="">Bassin: tous</option>
+            <option value="25">25 m</option>
+            <option value="50">50 m</option>
+          </select>
+          <label class="checkbox-label">
+            <input type="checkbox" id="compare-filter-relays" checked />
+            Inclure les relais
+          </label>
+        </div>
+
+        <div class="chart-wrap">
+          <canvas id="compare-chart" height="110"></canvas>
+          <p id="compare-chart-hint" class="muted small">Sélectionnez au moins un nageur dans la liste à gauche.</p>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ===================== ONGLET REGLAGES ===================== -->
+  <section id="tab-settings" class="tab-panel">
+
+    <div class="panel">
+      <div class="panel-header"><h2>Club suivi</h2></div>
+      <div id="current-club-box" class="info-box">Aucun club configuré.</div>
+
+      <div class="form-row">
+        <input id="club-search-input" type="search" placeholder="Rechercher un club (ex: nom de votre club)…" />
+      </div>
+      <div id="club-search-results" class="search-results"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header"><h2>Import automatique hebdomadaire</h2></div>
+
+      <div class="form-grid">
+        <label>Jour
+          <select id="setting-day">
+            <option value="0">Lundi</option>
+            <option value="1">Mardi</option>
+            <option value="2">Mercredi</option>
+            <option value="3">Jeudi</option>
+            <option value="4">Vendredi</option>
+            <option value="5">Samedi</option>
+            <option value="6">Dimanche</option>
+          </select>
+        </label>
+        <label>Heure
+          <input id="setting-hour" type="number" min="0" max="23" />
+        </label>
+        <label>Minute
+          <input id="setting-minute" type="number" min="0" max="59" />
+        </label>
+        <label>Fuseau horaire
+          <input id="setting-timezone" type="text" value="Europe/Paris" />
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="setting-enabled" checked />
+          Activer la planification automatique
+        </label>
+        <label>Années suivies (séparées par des virgules)
+          <input id="setting-years" type="text" placeholder="2025, 2026" />
+        </label>
+      </div>
+
+      <button id="btn-save-settings" class="btn">Enregistrer</button>
+      <span id="settings-save-status" class="muted small"></span>
+
+      <div id="last-run-box" class="info-box small"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Catégories d'âge</h2>
+        <button id="btn-add-category" class="btn btn-small">+ Ajouter</button>
+      </div>
+      <p class="muted small">
+        L'âge utilisé est l'âge FFN (année de la compétition − année de naissance).
+        Les tranches ci-dessous sont modifiables selon les règles en vigueur dans votre club.
+      </p>
+      <table class="results-table" id="category-table">
+        <thead>
+          <tr><th>Libellé</th><th>Âge min</th><th>Âge max</th><th>Ordre</th><th></th></tr>
+        </thead>
+        <tbody id="category-table-body"></tbody>
+      </table>
+      <button id="btn-save-categories" class="btn btn-small">Enregistrer les catégories</button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header"><h2>Sauvegarde des données</h2></div>
+      <p class="muted small">
+        La sauvegarde contient l'intégralité de la base (club, nageurs,
+        compétitions, résultats, réglages). La restauration
+        <strong>remplace entièrement</strong> les données actuelles.
+      </p>
+      <div id="backup-info-box" class="info-box small"></div>
+      <div class="form-row">
+        <button id="btn-backup-export" class="btn">💾 Télécharger une sauvegarde</button>
+      </div>
+      <div class="form-row">
+        <input id="backup-import-file" type="file" accept=".db,application/vnd.sqlite3,application/octet-stream" />
+        <button id="btn-backup-import" class="btn btn-danger">⤴ Restaurer cette sauvegarde</button>
+      </div>
+      <span id="backup-status" class="muted small"></span>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header"><h2>Historique des imports</h2></div>
+      <table class="results-table">
+        <thead>
+          <tr><th>Date</th><th>Type</th><th>Année</th><th>Statut</th><th>Comp. traitées</th><th>Nouveaux résultats</th><th>Doublons ignorés</th></tr>
+        </thead>
+        <tbody id="import-history-body"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div id="modal-targeted-import" class="modal" hidden>
+  <div class="modal-box">
+    <h3>Import ciblé sur une année</h3>
+    <p class="muted small">
+      Recherche puis importe uniquement les nouvelles compétitions de l'année choisie
+      (les compétitions déjà importées ne sont pas retéléchargées).
+    </p>
+    <input id="targeted-year-input" type="number" min="2000" max="2100" />
+    <div class="modal-actions">
+      <button id="btn-cancel-targeted" class="btn btn-ghost">Annuler</button>
+      <button id="btn-run-targeted" class="btn">Lancer l'import</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-splits" class="modal" hidden>
+  <div class="modal-box modal-box-wide">
+    <h3 id="splits-title">Temps de passage</h3>
+    <p id="splits-subtitle" class="muted small"></p>
+    <div id="splits-body"></div>
+    <div class="modal-actions">
+      <button id="btn-close-splits" class="btn">Fermer</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="/vendor/chart.umd.min.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>

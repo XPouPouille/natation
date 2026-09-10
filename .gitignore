@@ -1,0 +1,22 @@
+# Secrets et config locale - ne jamais committer
+.env
+deploy/
+
+# Données applicatives (base SQLite si montée hors volume Docker, sauvegardes)
+*.db
+*.sqlite
+*.sqlite3
+*-backup.db
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Éditeurs / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
