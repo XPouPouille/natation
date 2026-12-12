@@ -43,6 +43,14 @@ const Api = (() => {
     listDisciplines: () => request("GET", "/api/meta/disciplines"),
     listDistances: () => request("GET", "/api/meta/distances"),
     listCategories: () => request("GET", "/api/meta/categories"),
+    listImportedYears: () => request("GET", "/api/meta/imported-years"),
+
+    // Live FFN (liveffn.com)
+    listLiveCompetitions: (recentlyFinished = false) =>
+      request("GET", `/api/live/competitions?recently_finished=${recentlyFinished ? "true" : "false"}`),
+    getLiveEvents: (competitionId) => request("GET", `/api/live/${competitionId}/events`),
+    getLiveEventResults: (competitionId, epreuveId) =>
+      request("GET", `/api/live/${competitionId}/events/${epreuveId}/results`),
 
     // Settings
     getSettings: () => request("GET", "/api/settings"),
@@ -53,6 +61,7 @@ const Api = (() => {
     // Import
     triggerImport: (years) => request("POST", "/api/import/run", { years: years || null }),
     triggerTargetedImport: (year) => request("POST", "/api/import/targeted", { year }),
+    triggerSwimmerImport: (iuf) => request("POST", "/api/import/swimmer", { iuf }),
     importStatus: () => request("GET", "/api/import/status"),
     importRuns: (limit = 20) => request("GET", `/api/import/runs?limit=${limit}`),
 

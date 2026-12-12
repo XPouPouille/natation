@@ -28,6 +28,7 @@
     <nav class="tabs">
       <button class="tab-btn active" data-tab="swimmers">Nageurs</button>
       <button class="tab-btn" data-tab="compare">Comparer</button>
+      <button class="tab-btn" data-tab="competition">Compétition</button>
       <button class="tab-btn" data-tab="settings">Réglages</button>
     </nav>
     <button id="btn-theme-toggle" class="theme-toggle" title="Changer de thème" aria-label="Changer de thème">🌙</button>
@@ -47,7 +48,14 @@
       <aside class="panel swimmer-list-panel">
         <div class="panel-header">
           <h2>Nageurs</h2>
-          <button id="btn-targeted-import" class="btn btn-small">Import ciblé…</button>
+          <div class="panel-header-actions">
+            <button id="btn-targeted-import" class="btn btn-small">Import ciblé…</button>
+            <button id="btn-swimmer-import" class="btn btn-small btn-ghost">Importer par IUF…</button>
+          </div>
+        </div>
+
+        <div id="imported-years-box" class="info-box small" hidden>
+          Années déjà importées : <span id="imported-years-list"></span>
         </div>
 
         <div class="filters-row">
@@ -152,6 +160,77 @@
         <div class="chart-wrap">
           <canvas id="compare-chart" height="110"></canvas>
           <p id="compare-chart-hint" class="muted small">Sélectionnez au moins un nageur dans la liste à gauche.</p>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ===================== ONGLET COMPETITION (LIVE FFN) ===================== -->
+  <section id="tab-competition" class="tab-panel">
+    <div class="layout">
+      <aside class="panel swimmer-list-panel">
+        <div class="panel-header">
+          <h2>Lives FFN</h2>
+          <button id="btn-refresh-live-list" class="btn btn-small btn-ghost" title="Rafraîchir la liste">↻</button>
+        </div>
+
+        <div class="filters-row">
+          <input id="live-search" type="search" placeholder="Rechercher une compétition…" />
+          <select id="live-level-filter">
+            <option value="">Tous niveaux</option>
+            <option value="N">National</option>
+            <option value="R">Régional</option>
+            <option value="D">Départemental</option>
+          </select>
+        </div>
+        <div class="filters-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="live-show-finished" />
+            Lives récemment terminés
+          </label>
+        </div>
+
+        <div id="live-competition-list" class="swimmer-list"></div>
+      </aside>
+
+      <section class="panel swimmer-detail-panel">
+        <div id="live-empty" class="empty-state">
+          <p>Sélectionnez une compétition en direct dans la liste pour voir ses épreuves.</p>
+        </div>
+
+        <div id="live-content" hidden>
+          <div class="panel-header">
+            <div>
+              <button id="btn-live-back-to-events" class="btn btn-small btn-ghost" hidden>← Épreuves</button>
+              <h2 id="live-comp-title" style="display:inline">—</h2>
+              <div id="live-comp-meta" class="muted small"></div>
+            </div>
+            <div id="live-refresh-indicator" class="muted small" hidden></div>
+          </div>
+
+          <!-- Vue 1: choix de l'épreuve -->
+          <div id="live-events-view">
+            <p class="muted small">Choisissez une épreuve pour suivre ses résultats en direct.</p>
+            <div id="live-events-groups"></div>
+          </div>
+
+          <!-- Vue 2: résultats (en direct) de l'épreuve sélectionnée -->
+          <div id="live-results-view" hidden>
+            <div class="filters-row">
+              <strong id="live-event-title" style="flex:2"></strong>
+              <label class="checkbox-label">
+                <input type="checkbox" id="live-auto-refresh" checked />
+                Actualisation auto
+              </label>
+              <button id="btn-live-refresh-now" class="btn btn-small">Actualiser</button>
+            </div>
+            <p class="muted small">
+              Les lignes surlignées correspondent à des nageurs déjà suivis dans l'onglet
+              <strong>Nageurs</strong> : la colonne de droite compare le temps du live à leur
+              meilleur temps déjà importé sur cette épreuve (même taille de bassin).
+            </p>
+            <div id="live-heats"></div>
+          </div>
         </div>
       </section>
     </div>
@@ -268,6 +347,22 @@
     <div class="modal-actions">
       <button id="btn-cancel-targeted" class="btn btn-ghost">Annuler</button>
       <button id="btn-run-targeted" class="btn">Lancer l'import</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-swimmer-import" class="modal" hidden>
+  <div class="modal-box">
+    <h3>Importer un nageur par IUF</h3>
+    <p class="muted small">
+      Récupère directement les meilleures performances personnelles (MPP) de ce
+      nageur sur la base fédérale, à partir de son IUF (numéro de licence FFN
+      unique) — indépendamment du club et des compétitions déjà importées.
+    </p>
+    <input id="swimmer-import-iuf-input" type="text" inputmode="numeric" placeholder="ex: 2451571" />
+    <div class="modal-actions">
+      <button id="btn-cancel-swimmer-import" class="btn btn-ghost">Annuler</button>
+      <button id="btn-run-swimmer-import" class="btn">Importer</button>
     </div>
   </div>
 </div>

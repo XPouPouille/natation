@@ -137,7 +137,95 @@ class ImportTargetedRequest(BaseModel):
     year: int
 
 
+class ImportSwimmerByIufRequest(BaseModel):
+    iuf: str
+
+
+class ImportSwimmerByIufResponse(BaseModel):
+    started: bool
+    iuf: str
+    swimmer_name: str
+    performances_found: int
+
+
 class ImportStatusOut(BaseModel):
     running: bool
     trigger_type: Optional[str]
     last_run: Optional[ImportRunOut] = None
+
+
+# ---------------------------------------------------------------------------
+# Live (liveffn.com) - résultats en direct, non stockés en base
+# ---------------------------------------------------------------------------
+
+class LiveCompetitionOut(BaseModel):
+    id: str
+    name: str
+    city: Optional[str] = None
+    pool_size: Optional[int] = None
+    level: Optional[str] = None
+    date_text: Optional[str] = None
+    date_start: Optional[dt.date] = None
+    date_end: Optional[dt.date] = None
+    engagements: Optional[int] = None
+    swimmers_count: Optional[int] = None
+    finished: bool = False
+
+
+class LiveEventOut(BaseModel):
+    epreuve_id: str
+    label: str
+    group: str
+    discipline: Optional[str] = None
+    distance: Optional[int] = None
+    is_relay: bool = False
+
+
+class LiveEventsOut(BaseModel):
+    competition_name: Optional[str] = None
+    events: List[LiveEventOut]
+
+
+class LiveComparisonOut(BaseModel):
+    swimmer_id: int
+    swimmer_full_name: str
+    previous_best_time_display: Optional[str] = None
+    previous_best_time_centiseconds: Optional[int] = None
+    previous_best_date: Optional[dt.date] = None
+    previous_best_competition_name: Optional[str] = None
+    previous_results_count: int = 0
+    delta_centiseconds: Optional[int] = None
+    is_new_best: bool = False
+
+
+class LiveResultRowOut(BaseModel):
+    rank: Optional[str] = None
+    swimmer_name: Optional[str] = None
+    iuf: Optional[str] = None
+    year_of_birth: Optional[int] = None
+    nationality: Optional[str] = None
+    club_name: Optional[str] = None
+    time_display: Optional[str] = None
+    time_centiseconds: Optional[int] = None
+    points: Optional[int] = None
+    qualification: Optional[str] = None
+    remark: Optional[str] = None
+    comparison: Optional[LiveComparisonOut] = None
+
+
+class LiveHeatOut(BaseModel):
+    label: str
+    full_label: str
+    date_text: Optional[str] = None
+    rows: List[LiveResultRowOut]
+
+
+class LiveEventResultsOut(BaseModel):
+    competition_name: Optional[str] = None
+    city: Optional[str] = None
+    pool_size: Optional[int] = None
+    event_label: Optional[str] = None
+    discipline: Optional[str] = None
+    distance: Optional[int] = None
+    is_relay: bool = False
+    heats: List[LiveHeatOut]

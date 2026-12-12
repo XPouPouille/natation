@@ -244,6 +244,139 @@ def _import_competition(
     return results_created, duplicates_skipped
 
 
+def import_swimmer_best_performances(
+    session: Session,
+    club: Club,
+    iuf: str,
+    client: Optional[FFNClient] = None,
+) -> ImportRun:
+    """Importe les Meilleures Performances Personnelles (MPP) d'UN nageur,
+    retrouvé par son IUF (numéro de licence FFN unique) plutôt que via la
+    recherche habituelle "compétitions du club".
+
+    Chaque compétition découverte via le MPP est créée avec
+    `results_imported=False`: elle n'est donc PAS considérée comme déjà
+    traitée par l'import habituel (`run_import`), qui pourra toujours la
+    reparcourir plus tard pour y importer les résultats de TOUT le club
+    (le MPP ne donne que le meilleur temps de ce nageur sur chaque
+    épreuve, pas la liste complète des engagés)."""
+    client = client or FFNClient()
+
+    run = ImportRun(trigger_type="swimmer_iuf", season_year=None)
+    session.add(run)
+    session.flush()
+
+    category_rules = _get_category_rules(session)
+
+    try:
+        bests_data = client.get_athlete_personal_bests(iuf)
+    except FFNClientError as exc:
+        run.status = "error"
+        run.error_message = f"Erreur réseau FFN: {exc}"
+        run.finished_at = dt.datetime.now(dt.timezone.utc)
+        session.commit()
+        return run
+
+    if bests_data is None:
+        run.status = "error"
+        run.error_message = f"Aucun nageur trouvé pour l'IUF {iuf}."
+        run.finished_at = dt.datetime.now(dt.timezone.utc)
+        session.commit()
+        return run
+
+    info = parsing.ParsedSwimmerInfo(
+        full_name=bests_data.full_name,
+        year_of_birth=bests_data.year_of_birth,
+        nationality=bests_data.nationality,
+        iuf=bests_data.iuf,
+    )
+    swimmer = _find_or_create_swimmer(session, club, info, bests_data.sexe)
+    session.commit()
+
+    competitions_cache: dict = {}
+    new_competitions = 0
+    new_results = 0
+    duplicates_skipped = 0
+    errors: List[str] = []
+
+    for best in bests_data.bests:
+        if not best.ffn_idcpt or not best.time_display:
+            continue
+
+        try:
+            competition = competitions_cache.get(best.ffn_idcpt)
+            if competition is None:
+                competition = session.execute(
+                    select(Competition).where(Competition.ffn_idcpt == best.ffn_idcpt)
+                ).scalar_one_or_none()
+
+            if competition is None:
+                try:
+                    comp_name = client.get_competition_title(best.ffn_idcpt)
+                except FFNClientError:
+                    comp_name = None
+
+                competition = Competition(
+                    ffn_idcpt=best.ffn_idcpt,
+                    name=comp_name or f"Compétition {best.ffn_idcpt}",
+                    city=best.city,
+                    pool_size=best.pool_size,
+                    date_text=best.date.strftime("%d/%m/%Y") if best.date else None,
+                    date_start=best.date,
+                    date_end=best.date,
+                    season_year=best.date.year if best.date else dt.datetime.now().year,
+                    club_id=club.id,
+                    club_participated=True,
+                    results_imported=False,
+                )
+                session.add(competition)
+                session.flush()
+                new_competitions += 1
+
+            competitions_cache[best.ffn_idcpt] = competition
+
+            if _result_already_exists(session, swimmer.id, competition.id, best.raw_label, best.time_display):
+                duplicates_skipped += 1
+                continue
+
+            parsed_label = parsing.parse_nage_label(best.raw_label)
+            age_ref_year = competition.date_start.year if competition.date_start else dt.datetime.now().year
+            age, category = parsing.compute_age_and_category(swimmer.year_of_birth, age_ref_year, category_rules)
+
+            result = Result(
+                swimmer_id=swimmer.id,
+                competition_id=competition.id,
+                discipline=parsed_label.discipline,
+                distance=parsed_label.distance,
+                is_relay=parsed_label.is_relay,
+                relay_legs=parsed_label.relay_legs,
+                raw_label=best.raw_label,
+                pool_size=best.pool_size,
+                time_display=best.time_display,
+                time_centiseconds=best.time_centiseconds,
+                points=best.points,
+                age_at_competition=age,
+                category=category,
+            )
+            session.add(result)
+            new_results += 1
+            session.commit()
+        except Exception as exc:  # noqa: BLE001 - on isole les erreurs par performance
+            session.rollback()
+            msg = f"Compétition {best.ffn_idcpt} ({best.raw_label}): {exc}"
+            logger.exception(msg)
+            errors.append(msg)
+
+    run.status = "success" if not errors else "success_with_errors"
+    run.new_competitions = new_competitions
+    run.new_results = new_results
+    run.duplicates_skipped = duplicates_skipped
+    run.error_message = "\n".join(errors) if errors else None
+    run.finished_at = dt.datetime.now(dt.timezone.utc)
+    session.commit()
+    return run
+
+
 def run_import(
     session: Session,
     club: Club,

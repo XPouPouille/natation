@@ -8,7 +8,7 @@ from typing import List, Optional
 
 from .db import session_scope
 from .models import Club
-from .scraper.importer import run_import
+from .scraper.importer import run_import, import_swimmer_best_performances
 from .scraper.ffn_client import FFNClient
 
 logger = logging.getLogger("natation.import_manager")
@@ -57,6 +57,40 @@ def _run_and_release(season_years: List[int], trigger_type: str) -> None:
             _state["last_run_id"] = run.id
     except Exception:  # noqa: BLE001
         logger.exception("Erreur non gérée pendant l'import")
+    finally:
+        _state["running"] = False
+        _lock.release()
+
+
+def start_swimmer_import(iuf: str) -> bool:
+    """Démarre en arrière-plan l'import des meilleures performances d'UN
+    nageur par IUF (voir `import_swimmer_best_performances`). Partage le
+    même verrou que `start_import`: un seul import à la fois, quelle que
+    soit sa nature."""
+    if not _lock.acquire(blocking=False):
+        return False
+
+    _state["running"] = True
+    _state["trigger_type"] = "swimmer_iuf"
+
+    thread = threading.Thread(target=_run_swimmer_and_release, args=(iuf,), daemon=True)
+    thread.start()
+    return True
+
+
+def _run_swimmer_and_release(iuf: str) -> None:
+    try:
+        with session_scope() as session:
+            club = session.query(Club).filter(Club.is_tracked.is_(True)).first()
+            if club is None:
+                logger.error("Import annulé: aucun club configuré")
+                return
+
+            client = FFNClient()
+            run = import_swimmer_best_performances(session=session, club=club, iuf=iuf, client=client)
+            _state["last_run_id"] = run.id
+    except Exception:  # noqa: BLE001
+        logger.exception("Erreur non gérée pendant l'import par IUF")
     finally:
         _state["running"] = False
         _lock.release()

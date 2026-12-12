@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..models import Result, AgeCategoryRule
+from ..models import Result, AgeCategoryRule, Competition
 from ..schemas import CategoryRuleOut
 
 router = APIRouter(prefix="/api/meta", tags=["meta"])
@@ -31,3 +31,11 @@ def list_distances(session: Session = Depends(get_session)):
 def list_categories(session: Session = Depends(get_session)):
     stmt = select(AgeCategoryRule).order_by(AgeCategoryRule.sort_order)
     return session.execute(stmt).scalars().all()
+
+
+@router.get("/imported-years", response_model=List[int])
+def list_imported_years(session: Session = Depends(get_session)):
+    """Années de saison déjà importées en base (compétitions), pour éviter
+    de relancer un import sur une année déjà couverte."""
+    stmt = select(Competition.season_year).distinct().order_by(Competition.season_year)
+    return [row[0] for row in session.execute(stmt).all()]

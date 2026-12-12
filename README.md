@@ -22,6 +22,15 @@ entre nageurs et détail des temps de passage.
   temps total de l'équipe), avec sa position dans le relais.
 - **Comparaison de plusieurs nageurs** (sans limite) sur un même graphique,
   pour une épreuve donnée.
+- **Onglet Compétition** : liste des compétitions en direct sur liveffn.com
+  (le site de résultats temps réel de la FFN, avant leur publication
+  officielle sur la base ffn.extranat.fr), filtrable par recherche/niveau,
+  avec les lives récemment terminés en option. Choisir un live affiche ses
+  épreuves ; choisir une épreuve affiche ses résultats, actualisés
+  automatiquement (toutes les 8 s), avec comparaison immédiate du temps du
+  live au meilleur temps déjà importé pour les nageurs du club reconnus
+  (même épreuve, même taille de bassin).
+- Liste des années déjà importées affichée dans l'onglet Nageurs.
 - Thème clair / sombre (bouton dans l'en-tête, mémorisé par navigateur).
 - Recherche live du club dans l'annuaire officiel FFN (pas d'ID à deviner
   ou coder en dur).
@@ -58,12 +67,14 @@ natation/
 │   │   ├── scheduler.py        # Planification APScheduler (cron configurable)
 │   │   ├── import_manager.py   # Exécution des imports en tâche de fond (un seul à la fois)
 │   │   ├── schemas.py          # Schémas Pydantic (API)
-│   │   ├── routers/            # Endpoints API (club, swimmers, meta, import, settings, backup)
+│   │   ├── routers/            # Endpoints API (club, swimmers, meta, import, settings, backup, live)
 │   │   └── scraper/
 │   │       ├── ffn_client.py       # Requêtes HTTP vers ffn.extranat.fr/webffn
 │   │       ├── html_parsing.py     # Parsing HTML défensif (basé sur le contenu)
 │   │       ├── parsing.py          # Fonctions pures (temps, âge, libellés d'épreuve...)
-│   │       └── importer.py         # Orchestration: compétitions -> nageurs -> résultats
+│   │       ├── importer.py         # Orchestration: compétitions -> nageurs -> résultats
+│   │       ├── live_client.py      # Requêtes HTTP vers liveffn.com (résultats en direct)
+│   │       └── live_parsing.py     # Parsing HTML défensif des pages liveffn.com
 │   ├── requirements.txt
 │   └── Dockerfile              # Contexte de build: ./backend
 ├── frontend/

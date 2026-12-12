@@ -12,8 +12,16 @@ from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..models import Club, ImportRun, Settings
-from ..schemas import ImportRunOut, ImportTriggerRequest, ImportTargetedRequest, ImportStatusOut
+from ..schemas import (
+    ImportRunOut,
+    ImportTriggerRequest,
+    ImportTargetedRequest,
+    ImportSwimmerByIufRequest,
+    ImportSwimmerByIufResponse,
+    ImportStatusOut,
+)
 from .. import import_manager
+from ..scraper.ffn_client import FFNClient, FFNClientError
 
 router = APIRouter(prefix="/api/import", tags=["import"])
 
@@ -52,6 +60,42 @@ def trigger_targeted_import(payload: ImportTargetedRequest, session: Session = D
         raise HTTPException(status_code=409, detail="Un import est déjà en cours")
 
     return {"started": True, "year": payload.year}
+
+
+@router.post("/swimmer", response_model=ImportSwimmerByIufResponse)
+def trigger_swimmer_import(payload: ImportSwimmerByIufRequest, session: Session = Depends(get_session)):
+    """Import ciblé sur UN nageur par son IUF (numéro de licence unique),
+    indépendamment du club: récupère ses meilleures performances
+    personnelles (MPP) sur la base fédérale, plutôt que de parcourir les
+    compétitions d'un club."""
+    _require_club(session)
+
+    iuf = payload.iuf.strip()
+    if not iuf.isdigit():
+        raise HTTPException(status_code=400, detail="L'IUF doit être un numéro (ex: 2451571).")
+
+    # Vérification synchrone et rapide (une seule requête): permet de
+    # confirmer tout de suite au nageur trouvé/l'IUF invalide, sans attendre
+    # l'import complet qui, lui, continue en tâche de fond (une requête par
+    # compétition découverte, pour en récupérer le nom).
+    try:
+        preview = FFNClient().get_athlete_personal_bests(iuf)
+    except FFNClientError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    if preview is None:
+        raise HTTPException(status_code=404, detail=f"Aucun nageur trouvé pour l'IUF {iuf}.")
+
+    started = import_manager.start_swimmer_import(iuf=iuf)
+    if not started:
+        raise HTTPException(status_code=409, detail="Un import est déjà en cours")
+
+    return ImportSwimmerByIufResponse(
+        started=True,
+        iuf=iuf,
+        swimmer_name=preview.full_name,
+        performances_found=len(preview.bests),
+    )
 
 
 @router.get("/status", response_model=ImportStatusOut)

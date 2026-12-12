@@ -11,7 +11,14 @@ const state = {
   compareList: [],
   compareSelectedIds: new Set(),
   compareChart: null,
+  liveCompetitions: [],
+  liveSelectedCompetition: null,
+  liveEvents: [],
+  liveSelectedEvent: null,
+  liveAutoRefreshTimer: null,
 };
+
+const LIVE_AUTO_REFRESH_MS = 8000;
 
 const DAY_LABELS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 
@@ -77,6 +84,8 @@ function initTabs() {
       $all(".tab-panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
       $(`#tab-${btn.dataset.tab}`).classList.add("active");
+      // Pas de polling "temps réel" en arrière-plan quand on a quitté l'onglet.
+      if (btn.dataset.tab !== "competition") stopLiveAutoRefresh();
     });
   });
 }
@@ -143,6 +152,20 @@ function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str ?? "";
   return div.innerHTML;
+}
+
+async function loadImportedYears() {
+  const years = await Api.listImportedYears();
+  const box = $("#imported-years-box");
+  const list = $("#imported-years-list");
+
+  if (!years || years.length === 0) {
+    box.hidden = true;
+    return;
+  }
+
+  box.hidden = false;
+  list.innerHTML = years.map((y) => `<span class="year-badge">${y}</span>`).join(" ");
 }
 
 async function populateCategoryFilter() {
@@ -533,6 +556,276 @@ async function refreshCompareChart() {
 }
 
 // ---------------------------------------------------------------------
+// Compétition (lives FFN - liveffn.com): liste, épreuves, résultats temps
+// réel comparés à l'historique déjà importé pour les nageurs reconnus.
+// ---------------------------------------------------------------------
+function liveStatusBadge(comp) {
+  if (comp.finished) return { label: "Terminé", cls: "badge-finished" };
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const start = comp.date_start ? new Date(comp.date_start + "T00:00:00") : null;
+  const end = comp.date_end ? new Date(comp.date_end + "T00:00:00") : start;
+
+  if (start && today < start) return { label: "À venir", cls: "badge-upcoming" };
+  if (end && today > end) return { label: "Terminé", cls: "badge-finished" };
+  return { label: "EN DIRECT", cls: "badge-live" };
+}
+
+function formatLiveDateRange(comp) {
+  if (!comp.date_start) return "";
+  if (!comp.date_end || comp.date_end === comp.date_start) return formatDate(comp.date_start);
+  return `${formatDate(comp.date_start)} → ${formatDate(comp.date_end)}`;
+}
+
+async function loadLiveCompetitions() {
+  const showFinished = $("#live-show-finished").checked;
+  const container = $("#live-competition-list");
+  container.innerHTML = '<p class="muted small">Chargement des lives…</p>';
+  try {
+    state.liveCompetitions = await Api.listLiveCompetitions(showFinished);
+  } catch (e) {
+    container.innerHTML = `<p class="muted small">Erreur de chargement: ${escapeHtml(e.message)}</p>`;
+    return;
+  }
+  renderLiveCompetitionList();
+}
+
+function renderLiveCompetitionList() {
+  const container = $("#live-competition-list");
+  const q = $("#live-search").value.trim().toLowerCase();
+  const level = $("#live-level-filter").value;
+
+  let items = state.liveCompetitions;
+  if (q) {
+    items = items.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.city || "").toLowerCase().includes(q)
+    );
+  }
+  if (level) items = items.filter((c) => c.level === level);
+
+  container.innerHTML = "";
+  if (items.length === 0) {
+    container.innerHTML = '<p class="muted small">Aucun live pour ces critères.</p>';
+    return;
+  }
+
+  for (const c of items) {
+    const status = liveStatusBadge(c);
+    const row = document.createElement("div");
+    row.className =
+      "swimmer-row" + (state.liveSelectedCompetition && state.liveSelectedCompetition.id === c.id ? " selected" : "");
+    row.innerHTML = `
+      <div>
+        <div class="name">${escapeHtml(c.name)}</div>
+        <div class="sub">${escapeHtml(c.city || "?")} · ${c.pool_size ? c.pool_size + " m" : "?"} · ${escapeHtml(formatLiveDateRange(c))}</div>
+      </div>
+      <span class="badge ${status.cls}">${status.label}</span>
+    `;
+    row.addEventListener("click", () => selectLiveCompetition(c));
+    container.appendChild(row);
+  }
+}
+
+async function selectLiveCompetition(comp) {
+  stopLiveAutoRefresh();
+  state.liveSelectedCompetition = comp;
+  state.liveSelectedEvent = null;
+  renderLiveCompetitionList();
+
+  $("#live-empty").hidden = true;
+  $("#live-content").hidden = false;
+  $("#live-comp-title").textContent = comp.name;
+  $("#live-comp-meta").textContent =
+    [comp.city, formatLiveDateRange(comp), comp.pool_size ? comp.pool_size + " m" : null].filter(Boolean).join(" · ");
+  $("#live-refresh-indicator").hidden = true;
+
+  $("#live-results-view").hidden = true;
+  $("#live-events-view").hidden = false;
+  $("#btn-live-back-to-events").hidden = true;
+  $("#live-events-groups").innerHTML = '<p class="muted small">Chargement des épreuves…</p>';
+
+  try {
+    const data = await Api.getLiveEvents(comp.id);
+    state.liveEvents = data.events || [];
+    renderLiveEventGroups();
+  } catch (e) {
+    $("#live-events-groups").innerHTML = `<p class="muted small">Erreur: ${escapeHtml(e.message)}</p>`;
+  }
+}
+
+function renderLiveEventGroups() {
+  const container = $("#live-events-groups");
+  container.innerHTML = "";
+
+  if (state.liveEvents.length === 0) {
+    container.innerHTML = '<p class="muted small">Aucune épreuve trouvée pour ce live.</p>';
+    return;
+  }
+
+  const groups = new Map();
+  for (const ev of state.liveEvents) {
+    if (!groups.has(ev.group)) groups.set(ev.group, []);
+    groups.get(ev.group).push(ev);
+  }
+
+  for (const [group, events] of groups) {
+    const block = document.createElement("div");
+    block.className = "live-event-group";
+    block.innerHTML = `<h3 class="live-event-group-title">${escapeHtml(group)}</h3>`;
+
+    const grid = document.createElement("div");
+    grid.className = "live-event-grid";
+    for (const ev of events) {
+      const btn = document.createElement("button");
+      btn.className = "btn btn-small btn-ghost live-event-btn";
+      btn.textContent = ev.label;
+      btn.addEventListener("click", () => selectLiveEvent(ev));
+      grid.appendChild(btn);
+    }
+    block.appendChild(grid);
+    container.appendChild(block);
+  }
+}
+
+function selectLiveEvent(ev) {
+  stopLiveAutoRefresh();
+  state.liveSelectedEvent = ev;
+
+  $("#live-events-view").hidden = true;
+  $("#live-results-view").hidden = false;
+  $("#btn-live-back-to-events").hidden = false;
+  $("#live-event-title").textContent = ev.label;
+  $("#live-heats").innerHTML = '<p class="muted small">Chargement…</p>';
+
+  refreshLiveResults();
+  startLiveAutoRefresh();
+}
+
+function backToLiveEvents() {
+  stopLiveAutoRefresh();
+  state.liveSelectedEvent = null;
+  $("#live-results-view").hidden = true;
+  $("#live-events-view").hidden = false;
+  $("#btn-live-back-to-events").hidden = true;
+}
+
+async function refreshLiveResults() {
+  if (!state.liveSelectedCompetition || !state.liveSelectedEvent) return;
+  try {
+    const data = await Api.getLiveEventResults(state.liveSelectedCompetition.id, state.liveSelectedEvent.epreuve_id);
+    renderLiveHeats(data);
+    const indicator = $("#live-refresh-indicator");
+    indicator.hidden = false;
+    indicator.textContent = `Mis à jour à ${new Date().toLocaleTimeString("fr-FR")}`;
+  } catch (e) {
+    $("#live-heats").innerHTML = `<p class="muted small">Erreur: ${escapeHtml(e.message)}</p>`;
+  }
+}
+
+function renderLiveHeats(data) {
+  const container = $("#live-heats");
+  container.innerHTML = "";
+
+  if (!data.heats || data.heats.length === 0) {
+    container.innerHTML = '<p class="muted small">Pas encore de résultat disponible pour cette épreuve.</p>';
+    return;
+  }
+
+  for (const heat of data.heats) {
+    const block = document.createElement("div");
+    block.className = "live-heat-block";
+
+    const title = document.createElement("h4");
+    title.className = "live-heat-title";
+    title.textContent = heat.full_label + (heat.date_text ? ` (${heat.date_text})` : "");
+    block.appendChild(title);
+
+    const table = document.createElement("table");
+    table.className = "results-table";
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>Rang</th><th>Nageur</th><th>Année</th><th>Club</th>
+          <th>Temps</th><th>Points</th><th>Qualif.</th><th>Comparaison club</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    `;
+    const tbody = table.querySelector("tbody");
+
+    if (heat.rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" class="muted">Aucun résultat pour l\'instant.</td></tr>';
+    }
+
+    for (const row of heat.rows) {
+      const tr = document.createElement("tr");
+      if (row.comparison) tr.className = "live-row-club";
+      tr.innerHTML = `
+        <td>${escapeHtml(row.rank || "—")}</td>
+        <td>${escapeHtml(row.swimmer_name || "—")}</td>
+        <td>${row.year_of_birth ?? "—"}</td>
+        <td>${escapeHtml(row.club_name || "—")}</td>
+        <td><strong>${escapeHtml(row.time_display || "—")}</strong></td>
+        <td>${row.points ?? "—"}</td>
+        <td>${escapeHtml(row.qualification || "—")}</td>
+        <td>${renderLiveComparisonCell(row.comparison)}</td>
+      `;
+      tbody.appendChild(tr);
+    }
+
+    block.appendChild(table);
+    container.appendChild(block);
+  }
+}
+
+function renderLiveComparisonCell(comparison) {
+  if (!comparison) return "";
+
+  if (comparison.previous_best_time_centiseconds == null) {
+    return `<span class="delta-better">Première référence pour ${escapeHtml(comparison.swimmer_full_name)}</span>`;
+  }
+
+  const deltaStr = formatDeltaCentiseconds(comparison.delta_centiseconds);
+  const deltaCls = comparison.is_new_best ? "delta-better" : "delta-worse";
+  const bestDate = comparison.previous_best_date ? ` (${formatDate(comparison.previous_best_date)})` : "";
+
+  return `
+    <span class="${deltaCls}">${escapeHtml(deltaStr)}</span>
+    <div class="muted small">réf. club : ${escapeHtml(comparison.previous_best_time_display || "—")}${bestDate}</div>
+    ${comparison.is_new_best ? '<div class="small" style="color:var(--success);font-weight:600;">🏅 Nouveau record club</div>' : ""}
+  `;
+}
+
+function formatDeltaCentiseconds(delta) {
+  if (delta == null) return "—";
+  const sign = delta > 0 ? "+" : delta < 0 ? "−" : "±";
+  const abs = Math.abs(delta);
+  const minutes = Math.floor(abs / 6000);
+  const remainder = abs % 6000;
+  const seconds = Math.floor(remainder / 100);
+  const centis = remainder % 100;
+  const secPart = `${seconds}.${String(centis).padStart(2, "0")}`;
+  return minutes > 0 ? `${sign}${minutes}:${secPart.padStart(5, "0")}` : `${sign}${secPart}`;
+}
+
+function startLiveAutoRefresh() {
+  stopLiveAutoRefresh();
+  state.liveAutoRefreshTimer = setInterval(() => {
+    if (!$("#live-auto-refresh").checked) return;
+    if (!$("#tab-competition").classList.contains("active")) return;
+    refreshLiveResults();
+  }, LIVE_AUTO_REFRESH_MS);
+}
+
+function stopLiveAutoRefresh() {
+  if (state.liveAutoRefreshTimer) {
+    clearInterval(state.liveAutoRefreshTimer);
+    state.liveAutoRefreshTimer = null;
+  }
+}
+
+// ---------------------------------------------------------------------
 // Réglages: club
 // ---------------------------------------------------------------------
 async function doClubSearch() {
@@ -709,6 +1002,7 @@ async function importBackup() {
       loadCategoryTable(),
       refreshMetaFilters(),
       loadSwimmers(),
+      loadImportedYears(),
       loadSettingsForm(),
       loadImportHistory(),
       loadBackupInfo(),
@@ -770,13 +1064,44 @@ async function runTargetedImport() {
   }
 }
 
+// ---------------------------------------------------------------------
+// Import d'un nageur par IUF (modal + déclenchement - réutilise le même
+// polling que l'import ciblé, le rafraîchissement à la fin est identique)
+// ---------------------------------------------------------------------
+function openSwimmerImportModal() {
+  $("#swimmer-import-iuf-input").value = "";
+  $("#modal-swimmer-import").hidden = false;
+}
+
+async function runSwimmerImport() {
+  const iuf = $("#swimmer-import-iuf-input").value.trim();
+  if (!iuf) return;
+
+  try {
+    const result = await Api.triggerSwimmerImport(iuf);
+    $("#modal-swimmer-import").hidden = true;
+    showToast(
+      `Import démarré pour ${result.swimmer_name} (${result.performances_found} performance(s) trouvée(s))…`,
+      "info"
+    );
+    pollImportStatus();
+  } catch (e) {
+    showToast(e.message, "error");
+  }
+}
+
 async function pollImportStatus() {
   const status = await Api.importStatus();
   if (status.running) {
     setTimeout(pollImportStatus, 3000);
   } else {
-    showToast("Import terminé.", "success");
-    await Promise.all([loadSwimmers(), loadImportHistory(), loadSettingsForm(), refreshMetaFilters()]);
+    const run = status.last_run;
+    if (run && run.status === "error") {
+      showToast(`Import terminé avec erreur : ${run.error_message || "erreur inconnue"}`, "error");
+    } else {
+      showToast("Import terminé.", "success");
+    }
+    await Promise.all([loadSwimmers(), loadImportedYears(), loadImportHistory(), loadSettingsForm(), refreshMetaFilters()]);
   }
 }
 
@@ -810,6 +1135,13 @@ async function init() {
 
   $("#club-search-input").addEventListener("input", debounce(doClubSearch, 300));
 
+  $("#live-search").addEventListener("input", debounce(renderLiveCompetitionList, 200));
+  $("#live-level-filter").addEventListener("change", renderLiveCompetitionList);
+  $("#live-show-finished").addEventListener("change", loadLiveCompetitions);
+  $("#btn-refresh-live-list").addEventListener("click", loadLiveCompetitions);
+  $("#btn-live-back-to-events").addEventListener("click", backToLiveEvents);
+  $("#btn-live-refresh-now").addEventListener("click", refreshLiveResults);
+
   $("#btn-save-settings").addEventListener("click", async () => {
     try { await saveSettings(); } catch (e) { showToast(e.message, "error"); }
   });
@@ -823,6 +1155,12 @@ async function init() {
   $("#btn-cancel-targeted").addEventListener("click", () => { $("#modal-targeted-import").hidden = true; });
   $("#btn-run-targeted").addEventListener("click", runTargetedImport);
 
+  $("#btn-swimmer-import").addEventListener("click", openSwimmerImportModal);
+  $("#btn-cancel-swimmer-import").addEventListener("click", () => { $("#modal-swimmer-import").hidden = true; });
+  $("#btn-run-swimmer-import").addEventListener("click", () => {
+    runSwimmerImport().catch((e) => showToast(e.message, "error"));
+  });
+
   $("#btn-close-splits").addEventListener("click", () => { $("#modal-splits").hidden = true; });
 
   $("#btn-backup-export").addEventListener("click", downloadBackup);
@@ -834,10 +1172,12 @@ async function init() {
   await loadCategoryTable();
   await refreshMetaFilters();
   await loadSwimmers();
+  await loadImportedYears();
   await loadCompareSwimmers();
   await loadSettingsForm();
   await loadImportHistory();
   await loadBackupInfo();
+  await loadLiveCompetitions();
 
   const importState = await Api.importStatus();
   if (importState.running) pollImportStatus();

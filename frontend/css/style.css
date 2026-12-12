@@ -134,6 +134,7 @@ main { padding: 20px; max-width: 1200px; margin: 0 auto; }
   flex-wrap: wrap;
 }
 .panel-header h2 { margin: 0; font-size: 1.05em; }
+.panel-header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .filters-row {
   display: flex;
@@ -279,3 +280,47 @@ input, select, textarea {
 .toast.success { background: var(--success); }
 
 .cat-row input { width: 100%; }
+
+/* ---------------------------------------------------------------------- */
+/* Années importées (onglet Nageurs)                                      */
+/* ---------------------------------------------------------------------- */
+.year-badge {
+  display: inline-block;
+  background: var(--info-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 10px;
+  margin: 2px 2px 0 0;
+  font-size: 0.85em;
+}
+
+/* ---------------------------------------------------------------------- */
+/* Onglet Compétition (lives FFN)                                         */
+/* ---------------------------------------------------------------------- */
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  align-self: flex-start;
+}
+.badge-live { background: #e34141; color: white; }
+.badge-upcoming { background: var(--blue); color: white; }
+.badge-finished { background: var(--border); color: var(--muted); }
+
+.live-event-group { margin-bottom: 18px; }
+.live-event-group-title { margin: 0 0 8px; font-size: 0.95em; color: var(--muted); }
+.live-event-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.live-event-btn { background: var(--info-bg); }
+
+.live-heat-block { margin-bottom: 22px; }
+.live-heat-title { margin: 0 0 8px; font-size: 1em; }
+
+.live-row-club { background: var(--selected-bg); }
+.live-row-club td { font-weight: 600; }
+
+.delta-better { color: var(--success); font-weight: 700; }
+.delta-worse { color: var(--danger); font-weight: 700; }

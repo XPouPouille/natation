@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .db import init_db
 from . import scheduler
-from .routers import club, swimmers, meta, imports, settings as settings_router, backup
+from .routers import club, swimmers, meta, imports, settings as settings_router, backup, live
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("natation")
@@ -52,6 +52,7 @@ app.include_router(meta.router)
 app.include_router(imports.router)
 app.include_router(settings_router.router)
 app.include_router(backup.router)
+app.include_router(live.router)
 
 
 @app.get("/api/health")

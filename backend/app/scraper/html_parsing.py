@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import re
 import logging
+import datetime as dt
 from dataclasses import dataclass, field
 from typing import List, Optional
 
 from bs4 import BeautifulSoup
 
-from .parsing import parse_swimmer_info, ParsedSwimmerInfo
+from .parsing import parse_swimmer_info, ParsedSwimmerInfo, time_to_centiseconds
 
 logger = logging.getLogger("natation.scraper.html")
 
@@ -265,3 +266,142 @@ def extract_competitions_from_search(html: str) -> List[dict]:
         unique.append(item)
 
     return unique
+
+
+# ---------------------------------------------------------------------------
+# Meilleures Performances Personnelles (MPP) d'un nageur, par IUF
+# ---------------------------------------------------------------------------
+# Page 'nat_recherche.php?idact=nat' (soumission POST du formulaire de
+# recherche d'un individu, avec idrch_id=IUF): affiche par défaut (idopt=mpp)
+# le record personnel du nageur pour chaque épreuve, par taille de bassin -
+# exactement ce qu'il faut pour importer "les meilleures performances d'un
+# nageur par son numéro unique" sans avoir à parcourir chaque compétition.
+
+_SIMPLE_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
+_NATION_SUFFIX_RE = re.compile(r"\(([A-Za-zÀ-ÿ]+)\)\s*$")
+
+
+@dataclass
+class AthletePersonalBest:
+    raw_label: str
+    pool_size: Optional[int]
+    time_display: Optional[str]
+    time_centiseconds: Optional[int]
+    date: Optional[dt.date]
+    city: Optional[str]
+    nation: Optional[str]
+    points: Optional[int]
+    club_name: Optional[str]
+    ffn_idcpt: Optional[str]
+    ffn_idepr: Optional[str]
+
+
+@dataclass
+class AthletePersonalBests:
+    iuf: str
+    full_name: str
+    year_of_birth: Optional[int]
+    nationality: Optional[str]
+    sexe: Optional[str]
+    bests: List[AthletePersonalBest] = field(default_factory=list)
+
+
+def parse_personal_bests_page(html: str) -> Optional[AthletePersonalBests]:
+    """Parse 'nat_recherche.php?idact=nat' (soumis avec idrch_id=IUF).
+
+    Retourne `None` si l'IUF ne correspond à aucun nageur connu de la base
+    FFN (la page reste à 200 OK mais l'en-tête nageur et le tableau MPP sont
+    alors vides - c'est ce vide qui signale l'absence de résultat, il n'y a
+    pas de code d'erreur HTTP dédié)."""
+    soup = BeautifulSoup(html, "html.parser")
+
+    header = soup.find("h5", class_=re.compile(r"text-2xl font-bold tracking-tight"))
+    header_text = header.get_text(" ", strip=True) if header else ""
+    info = parse_swimmer_info(header_text)
+
+    if not info.iuf:
+        return None
+
+    sexe = None
+    if header is not None:
+        if header.find("i", class_=re.compile("mars")):
+            sexe = "M"
+        elif header.find("i", class_=re.compile("venus")):
+            sexe = "F"
+
+    bests: List[AthletePersonalBest] = []
+    current_pool: Optional[int] = None
+
+    table = soup.find("table", class_=re.compile(r"w-full text-sm text-left text-gray-500"))
+    if table is not None:
+        for row in table.find_all("tr"):
+            pool_header = row.find("th", attrs={"colspan": True})
+            if pool_header is not None:
+                pool_match = re.search(r"Bassin\s*:\s*(25|50)", pool_header.get_text(" ", strip=True))
+                if pool_match:
+                    current_pool = int(pool_match.group(1))
+                continue
+
+            label_cell = row.find("th", scope="row")
+            if label_cell is None:
+                continue
+
+            cells = row.find_all("td")
+            if len(cells) < 8:
+                continue
+
+            raw_label = label_cell.get_text(strip=True)
+            time_text = cells[0].get_text(strip=True) or None
+            location_text = cells[3].get_text(" ", strip=True)
+            date_text = cells[4].get_text(strip=True) or None
+            club_text = cells[7].get_text(strip=True) or None
+
+            points_match = re.search(r"\d+", cells[2].get_text(strip=True))
+            points_value = int(points_match.group()) if points_match else None
+
+            nation_match = _NATION_SUFFIX_RE.search(location_text)
+            nation = nation_match.group(1) if nation_match else None
+            city = (_NATION_SUFFIX_RE.sub("", location_text)).strip() or None
+
+            link = cells[6].find("a", href=True) if len(cells) > 6 else None
+            idcpt = idepr = None
+            if link:
+                idcpt_match = re.search(r"idcpt=(\d+)", link["href"])
+                idepr_match = re.search(r"idepr=(\d+)", link["href"])
+                idcpt = idcpt_match.group(1) if idcpt_match else None
+                idepr = idepr_match.group(1) if idepr_match else None
+
+            date_value = None
+            if date_text:
+                date_match = _SIMPLE_DATE_RE.match(date_text)
+                if date_match:
+                    day, month, year = date_match.groups()
+                    try:
+                        date_value = dt.date(int(year), int(month), int(day))
+                    except ValueError:
+                        date_value = None
+
+            bests.append(
+                AthletePersonalBest(
+                    raw_label=raw_label,
+                    pool_size=current_pool,
+                    time_display=time_text,
+                    time_centiseconds=time_to_centiseconds(time_text) if time_text else None,
+                    date=date_value,
+                    city=city,
+                    nation=nation,
+                    points=points_value,
+                    club_name=club_text,
+                    ffn_idcpt=idcpt,
+                    ffn_idepr=idepr,
+                )
+            )
+
+    return AthletePersonalBests(
+        iuf=info.iuf,
+        full_name=info.full_name,
+        year_of_birth=info.year_of_birth,
+        nationality=info.nationality,
+        sexe=sexe,
+        bests=bests,
+    )
