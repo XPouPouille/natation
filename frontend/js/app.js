@@ -641,6 +641,7 @@ async function selectLiveCompetition(comp) {
   $("#live-refresh-indicator").hidden = true;
 
   $("#live-results-view").hidden = true;
+  $("#live-club-results-view").hidden = true;
   $("#live-events-view").hidden = false;
   $("#btn-live-back-to-events").hidden = true;
   $("#live-events-groups").innerHTML = '<p class="muted small">Chargement des épreuves…</p>';
@@ -706,8 +707,73 @@ function backToLiveEvents() {
   stopLiveAutoRefresh();
   state.liveSelectedEvent = null;
   $("#live-results-view").hidden = true;
+  $("#live-club-results-view").hidden = true;
   $("#live-events-view").hidden = false;
   $("#btn-live-back-to-events").hidden = true;
+}
+
+async function showLiveClubResults() {
+  if (!state.liveSelectedCompetition) return;
+  stopLiveAutoRefresh();
+  state.liveSelectedEvent = null;
+
+  $("#live-events-view").hidden = true;
+  $("#live-results-view").hidden = true;
+  $("#live-club-results-view").hidden = false;
+  $("#btn-live-back-to-events").hidden = false;
+
+  await loadLiveClubResults();
+}
+
+async function loadLiveClubResults() {
+  const status = $("#live-club-results-status");
+  const table = $("#live-club-results-table");
+  status.textContent = "Analyse de toutes les épreuves du meeting (une requête par épreuve, ça peut prendre un moment)…";
+  table.innerHTML = "";
+
+  try {
+    const data = await Api.getLiveClubResults(state.liveSelectedCompetition.id);
+    status.textContent = `${data.events_checked}/${data.events_total} épreuve(s) analysée(s) · ${data.rows.length} résultat(s) de nageurs du club.`;
+    renderLiveClubResultsTable(data.rows);
+  } catch (e) {
+    status.textContent = `Erreur: ${escapeHtml(e.message)}`;
+  }
+}
+
+function renderLiveClubResultsTable(rows) {
+  const container = $("#live-club-results-table");
+  if (!rows || rows.length === 0) {
+    container.innerHTML = '<p class="muted small">Aucun nageur du club trouvé sur ce meeting pour l\'instant.</p>';
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.className = "results-table";
+  table.innerHTML = `
+    <thead>
+      <tr>
+        <th>Épreuve</th><th>Série</th><th>Nageur</th><th>Temps</th><th>Comparaison club</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  `;
+  const tbody = table.querySelector("tbody");
+
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    if (row.comparison) tr.className = "live-row-club";
+    tr.innerHTML = `
+      <td>${escapeHtml(row.event_label || "—")}</td>
+      <td>${escapeHtml(row.heat_label || "—")}</td>
+      <td>${escapeHtml(row.swimmer_name || "—")}</td>
+      <td><strong>${escapeHtml(row.time_display || "—")}</strong></td>
+      <td>${renderLiveComparisonCell(row.comparison)}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  container.innerHTML = "";
+  container.appendChild(table);
 }
 
 async function refreshLiveResults() {
@@ -1141,6 +1207,8 @@ async function init() {
   $("#btn-refresh-live-list").addEventListener("click", loadLiveCompetitions);
   $("#btn-live-back-to-events").addEventListener("click", backToLiveEvents);
   $("#btn-live-refresh-now").addEventListener("click", refreshLiveResults);
+  $("#btn-live-club-results").addEventListener("click", showLiveClubResults);
+  $("#btn-live-club-results-refresh").addEventListener("click", loadLiveClubResults);
 
   $("#btn-save-settings").addEventListener("click", async () => {
     try { await saveSettings(); } catch (e) { showToast(e.message, "error"); }

@@ -210,8 +210,21 @@
 
           <!-- Vue 1: choix de l'épreuve -->
           <div id="live-events-view">
-            <p class="muted small">Choisissez une épreuve pour suivre ses résultats en direct.</p>
+            <div class="filters-row">
+              <p class="muted small" style="flex:1;margin:0;">Choisissez une épreuve pour suivre ses résultats en direct.</p>
+              <button id="btn-live-club-results" class="btn btn-small">👥 Nageurs du club (toutes épreuves)</button>
+            </div>
             <div id="live-events-groups"></div>
+          </div>
+
+          <!-- Vue 3: résultats agrégés des nageurs du club, toutes épreuves -->
+          <div id="live-club-results-view" hidden>
+            <div class="filters-row">
+              <strong style="flex:1">Résultats des nageurs du club sur ce meeting</strong>
+              <button id="btn-live-club-results-refresh" class="btn btn-small">Actualiser</button>
+            </div>
+            <p id="live-club-results-status" class="muted small"></p>
+            <div id="live-club-results-table"></div>
           </div>
 
           <!-- Vue 2: résultats (en direct) de l'épreuve sélectionnée -->
@@ -227,7 +240,7 @@
             <p class="muted small">
               Les lignes surlignées correspondent à des nageurs déjà suivis dans l'onglet
               <strong>Nageurs</strong> : la colonne de droite compare le temps du live à leur
-              meilleur temps déjà importé sur cette épreuve (même taille de bassin).
+              meilleur temps déjà importé sur cette épreuve (tous bassins confondus).
             </p>
             <div id="live-heats"></div>
           </div>

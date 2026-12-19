@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session
 from ..db import get_session
 from ..models import Competition, Result, Swimmer
 from ..schemas import (
+    LiveClubResultRowOut,
+    LiveClubResultsOut,
     LiveCompetitionOut,
     LiveComparisonOut,
     LiveEventOut,
@@ -147,6 +149,75 @@ def get_live_event_results(competition_id: str, epreuve_id: str, session: Sessio
         distance=parsed.distance,
         is_relay=parsed.is_relay,
         heats=heats_out,
+    )
+
+
+@router.get("/{competition_id}/club-results", response_model=LiveClubResultsOut)
+def get_live_club_results(competition_id: str, session: Session = Depends(get_session)):
+    """Parcourt TOUTES les épreuves de la compétition et ne retourne que les
+    lignes des nageurs déjà présents dans la base nageur (reconnus par IUF),
+    toutes disciplines confondues - pour suivre d'un coup d'œil tous les
+    passages du club sur un meeting, sans naviguer épreuve par épreuve.
+
+    Plus coûteux qu'un simple affichage d'épreuve (une requête liveffn.com
+    par épreuve, au même débit limité que le reste du client): à n'appeler
+    qu'à la demande, pas en polling automatique."""
+    known_iufs = set(session.execute(select(Swimmer.iuf)).scalars().all())
+    known_iufs.discard(None)
+
+    events_key = f"events:{competition_id}"
+    try:
+        competition_name, events = _cached(events_key, "events", lambda: _client.get_events(competition_id))
+    except LiveFFNClientError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    rows_out: List[LiveClubResultRowOut] = []
+    events_checked = 0
+
+    for event in events:
+        results_key = f"results:{competition_id}:{event.epreuve_id}"
+        try:
+            parsed: LiveEventResults = _cached(
+                results_key, "results", lambda eid=event.epreuve_id: _client.get_event_results(competition_id, eid)
+            )
+        except LiveFFNClientError as exc:
+            logger.warning("Épreuve %s ignorée (club-results): %s", event.epreuve_id, exc)
+            continue
+        events_checked += 1
+
+        for heat in parsed.heats:
+            for row in heat.rows:
+                if not row.iuf or row.iuf not in known_iufs:
+                    continue
+                comparison = _compute_comparison(
+                    session=session,
+                    iuf=row.iuf,
+                    discipline=parsed.discipline,
+                    distance=parsed.distance,
+                    is_relay=parsed.is_relay,
+                    live_time_centiseconds=row.time_centiseconds,
+                )
+                rows_out.append(
+                    LiveClubResultRowOut(
+                        epreuve_id=event.epreuve_id,
+                        event_label=event.label,
+                        discipline=parsed.discipline,
+                        distance=parsed.distance,
+                        is_relay=parsed.is_relay,
+                        heat_label=heat.label,
+                        rank=row.rank,
+                        swimmer_name=row.swimmer_name,
+                        time_display=row.time_display,
+                        time_centiseconds=row.time_centiseconds,
+                        comparison=comparison,
+                    )
+                )
+
+    return LiveClubResultsOut(
+        competition_name=competition_name,
+        events_checked=events_checked,
+        events_total=len(events),
+        rows=rows_out,
     )
 
 

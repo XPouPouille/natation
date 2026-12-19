@@ -51,6 +51,7 @@ const Api = (() => {
     getLiveEvents: (competitionId) => request("GET", `/api/live/${competitionId}/events`),
     getLiveEventResults: (competitionId, epreuveId) =>
       request("GET", `/api/live/${competitionId}/events/${epreuveId}/results`),
+    getLiveClubResults: (competitionId) => request("GET", `/api/live/${competitionId}/club-results`),
 
     // Settings
     getSettings: () => request("GET", "/api/settings"),

@@ -229,3 +229,24 @@ class LiveEventResultsOut(BaseModel):
     distance: Optional[int] = None
     is_relay: bool = False
     heats: List[LiveHeatOut]
+
+
+class LiveClubResultRowOut(BaseModel):
+    epreuve_id: str
+    event_label: str
+    discipline: Optional[str] = None
+    distance: Optional[int] = None
+    is_relay: bool = False
+    heat_label: Optional[str] = None
+    rank: Optional[str] = None
+    swimmer_name: Optional[str] = None
+    time_display: Optional[str] = None
+    time_centiseconds: Optional[int] = None
+    comparison: Optional[LiveComparisonOut] = None
+
+
+class LiveClubResultsOut(BaseModel):
+    competition_name: Optional[str] = None
+    events_checked: int = 0
+    events_total: int = 0
+    rows: List[LiveClubResultRowOut]
