@@ -116,7 +116,6 @@ def get_live_event_results(competition_id: str, epreuve_id: str, session: Sessio
                     discipline=parsed.discipline,
                     distance=parsed.distance,
                     is_relay=parsed.is_relay,
-                    pool_size=parsed.pool_size,
                     live_time_centiseconds=row.time_centiseconds,
                 )
             rows_out.append(
@@ -157,12 +156,18 @@ def _compute_comparison(
     discipline: Optional[str],
     distance: Optional[int],
     is_relay: bool,
-    pool_size: Optional[int],
     live_time_centiseconds: Optional[int],
 ) -> Optional[LiveComparisonOut]:
     """Compare le temps du live à l'historique déjà importé pour ce nageur
     (reconnu par IUF, peu importe son club actuel: l'IUF est un identifiant
-    FFN global), sur la même épreuve / même taille de bassin."""
+    FFN global), sur la même épreuve.
+
+    `pool_size` n'est volontairement PAS utilisé pour filtrer: cette colonne
+    n'est jamais renseignée par les imports actuels (ni sur `results`, ni sur
+    `competitions`), un filtre dessus exclurait donc tout l'historique sans
+    exception dès que le live détecte une taille de bassin - l'onglet nageur
+    calcule d'ailleurs déjà le meilleur temps tous bassins confondus, c'est
+    cette même référence qu'on veut retrouver ici."""
     if discipline is None or distance is None:
         return None
 
@@ -181,8 +186,6 @@ def _compute_comparison(
             Result.time_centiseconds.is_not(None),
         )
     )
-    if pool_size:
-        stmt = stmt.where(Result.pool_size == pool_size)
 
     rows = session.execute(stmt).all()
 
