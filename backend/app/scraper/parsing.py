@@ -20,9 +20,16 @@ DISCIPLINE_MAP = {
 
 # Abréviations utilisées par l'affichage FFN pour normaliser un libellé brut
 # (ex: "Nage Libre" -> "NL"), avant de tenter le découpage distance/nage.
+# "Mixtes" (ex: "800 Nage Libre Mixtes") et "Individuel" (ex: "4x100 4 Nages
+# Individuel Dames") sont de simples qualificatifs de catégorie, pas une
+# nage: sans leur suppression ici ils restent collés à l'abréviation de nage
+# (ex. discipline stockée "NL Mixtes" au lieu de "Nage Libre"), ce qui casse
+# ensuite toute comparaison par discipline (live vs historique).
 _RAW_REPLACEMENTS = [
     (" Dames", ""),
     (" Messieurs", ""),
+    (" Mixtes", ""),
+    (" Individuel", ""),
     ("Nage Libre", "NL"),
     ("Brasse", "Bra."),
     ("Papillon", "Pap."),
