@@ -813,7 +813,7 @@ function renderLiveHeats(data) {
       <thead>
         <tr>
           <th>Rang</th><th>Nageur</th><th>Année</th><th>Club</th>
-          <th>Temps</th><th>Points</th><th>Qualif.</th><th>Comparaison club</th>
+          <th>Temps</th><th>Points</th><th>Qualif.</th><th>Comparaison perso</th>
         </tr>
       </thead>
       <tbody></tbody>
@@ -858,8 +858,8 @@ function renderLiveComparisonCell(comparison) {
 
   return `
     <span class="${deltaCls}">${escapeHtml(deltaStr)}</span>
-    <div class="muted small">réf. club : ${escapeHtml(comparison.previous_best_time_display || "—")}${bestDate}</div>
-    ${comparison.is_new_best ? '<div class="small" style="color:var(--success);font-weight:600;">🏅 Nouveau record club</div>' : ""}
+    <div class="muted small">réf. perso : ${escapeHtml(comparison.previous_best_time_display || "—")}${bestDate}</div>
+    ${comparison.is_new_best ? '<div class="small" style="color:var(--success);font-weight:600;">🏅 Nouveau record personnel</div>' : ""}
   `;
 }
 
